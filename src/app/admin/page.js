@@ -1,6 +1,7 @@
 'use client'
 import { signOut } from "next-auth/react"
 import Table from "@/components/Table"
+import Gallery from "@/components/Gallery"
 import { useState, useEffect, useCallback } from 'react';
 import { ToastContainer, toast } from "react-toastify";
 import Link from 'next/link'
@@ -37,7 +38,9 @@ export default function Admin() {
         toast.error(res_data.message)
       } else {
         setListData(res_data.data)
-        const totalPages = Math.ceil(res_data.total / 10);
+        // 数据页用网格展示，每页多放一些；日志页仍按表格 10 条一页
+        const pageSize = view === 'list' ? 24 : 10;
+        const totalPages = Math.ceil(res_data.total / pageSize);
         setSearchTotal(totalPages);
       }
 
@@ -126,9 +129,9 @@ export default function Admin() {
           <button onClick={() => signOut({ callbackUrl: "/" })} className="px-4 py-2 mx-2 w-28  sm:w-28 md:w-20 lg:w-16 xl:w-16  2xl:w-20 bg-blue-500 text-white rounded ">登出</button>
         </header>
 
-        <main className="my-[60px] w-9/10  sm:w-9/10 md:w-9/10 lg:w-9/10 xl:w-3/5 2xl:w-full">
+        <main className="my-[60px] w-full max-w-[1440px] px-2 sm:px-4">
 
-          <Table data={listData} />
+          {view === 'list' ? <Gallery data={listData} /> : <Table data={listData} />}
 
         </main>
         <div className="fixed inset-x-0 bottom-0 h-[50px]  w-full  flex  z-50 justify-center items-center bg-white ">
