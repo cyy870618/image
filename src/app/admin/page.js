@@ -38,8 +38,8 @@ export default function Admin() {
         toast.error(res_data.message)
       } else {
         setListData(res_data.data)
-        // 数据页用网格展示，每页多放一些；日志页仍按表格 10 条一页
-        const pageSize = view === 'list' ? 24 : 10;
+        // 数据页用网格展示，每页 60 个正好铺满整行（列数 3/4/6/10 均可整除）；日志页仍按表格 10 条一页
+        const pageSize = view === 'list' ? 60 : 10;
         const totalPages = Math.ceil(res_data.total / pageSize);
         setSearchTotal(totalPages);
       }
