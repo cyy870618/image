@@ -54,6 +54,8 @@ export default function Gallery({ data: initialData = [] }) {
   const [data, setData] = useState(initialData);
   const [preview, setPreview] = useState({ open: false, index: 0 });
   const [videoItem, setVideoItem] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
   const clickTimer = useRef(null);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -139,6 +141,35 @@ export default function Gallery({ data: initialData = [] }) {
   const handleDelete = async (name) => {
     if (window.confirm('你确定要删除这个项目吗？')) {
       await deleteItem(name);
+    }
+  };
+
+  const openRename = (item) => {
+    clearTimeout(clickTimer.current);
+    setEditing({ url: item.url, value: noteOf(item) });
+  };
+
+  const saveRename = async () => {
+    if (!editing || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/rename', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: editing.url, note: editing.value }),
+      });
+      const d = await res.json();
+      if (d.success) {
+        toast.success('名称已保存');
+        setData((prev) => prev.map((x) => (x.url === editing.url ? { ...x, referer: d.note } : x)));
+        setEditing(null);
+      } else {
+        toast.error(d.message || '保存失败');
+      }
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -246,6 +277,21 @@ export default function Gallery({ data: initialData = [] }) {
                   </button>
                   <button
                     type="button"
+                    aria-label="改名"
+                    title="修改项目名称"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openRename(item);
+                    }}
+                    className="grid h-7 w-7 place-items-center rounded-md bg-white/90 text-gray-600 shadow hover:bg-white hover:text-blue-600"
+                  >
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
                     aria-label="删除"
                     title="删除"
                     onClick={(e) => {
@@ -336,6 +382,49 @@ export default function Gallery({ data: initialData = [] }) {
           </>
         )}
       />
+
+      {editing && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setEditing(null)}
+        >
+          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mb-1 text-sm font-semibold text-gray-800">修改图片名称</h3>
+            <p className="mb-3 truncate text-[11px] text-gray-400" title={editing.url}>
+              {nameOf(editing.url)}
+            </p>
+            <input
+              autoFocus
+              type="text"
+              value={editing.value}
+              onChange={(e) => setEditing((prev) => ({ ...prev, value: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveRename();
+                if (e.key === 'Escape') setEditing(null);
+              }}
+              placeholder="例如 qinglong、Synology DSM"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 focus:border-blue-500 focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={saveRename}
+                disabled={saving}
+                className="rounded-lg bg-blue-500 px-4 py-1.5 text-xs text-white hover:bg-blue-600 disabled:opacity-50"
+              >
+                {saving ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {videoItem && (
         <div
