@@ -8,11 +8,26 @@ import Footer from '@/components/Footer';
 import Link from "next/link";
 import LoadingOverlay from "@/components/LoadingOverlay";
 
+const CHANNEL_LABELS = {
+  tg: { option: 'Telegraph 公共图床（易失效）', short: 'TELEGRAPH' },
+  tgchannel: { option: 'TG 频道存储（推荐）', short: 'TG_CHANNEL' },
+  r2: { option: 'Cloudflare R2（未启用）', short: 'R2 / 未启用' },
+  '58img': { option: '58CDN 外链', short: '58IMG' },
+};
+
+const TABS = [
+  { key: 'preview', label: '预览' },
+  { key: 'htmlLinks', label: 'HTML' },
+  { key: 'markdownLinks', label: 'Markdown' },
+  { key: 'bbcodeLinks', label: 'BBCode' },
+  { key: 'viewLinks', label: 'Links' },
+];
+
 const LoginButton = ({ onClick, children }) => (
   <button
     type="button"
     onClick={onClick}
-    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-slate-700 active:scale-[0.98]"
+    className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-cyan-300 hover:text-cyan-700 active:scale-[0.98]"
   >
     {children}
   </button>
@@ -24,20 +39,6 @@ const COPY_ICON = (
     <path d="M3.5 6A1.5 1.5 0 002 7.5v9A1.5 1.5 0 003.5 18h9a1.5 1.5 0 001.5-1.5V16H5.5A1.5 1.5 0 014 14.5V6H3.5z" />
   </svg>
 );
-
-const CHANNEL_ICON = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4" aria-hidden="true">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-  </svg>
-);
-
-const TABS = [
-  { key: 'preview', label: '预览' },
-  { key: 'htmlLinks', label: 'HTML' },
-  { key: 'markdownLinks', label: 'Markdown' },
-  { key: 'bbcodeLinks', label: 'BBCode' },
-  { key: 'viewLinks', label: 'Links' },
-];
 
 export default function Home() {
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -202,14 +203,9 @@ export default function Home() {
     }
   };
 
-  const handleDragOver = (event) => {
-    event.preventDefault();
-  };
+  const handleDragOver = (event) => event.preventDefault();
 
-  const calculateMinHeight = () => {
-    const rows = Math.ceil(selectedFiles.length / 4);
-    return `${rows * 220}px`;
-  };
+  const calculateMinHeight = () => `${Math.ceil(selectedFiles.length / 4) * 220}px`;
 
   const handleImageClick = (index) => {
     if (selectedFiles[index].type.startsWith('image/')) setBoxtype("img");
@@ -303,7 +299,7 @@ export default function Home() {
                     { label: 'HTML', text: `<a href="${data.url}" target="_blank"><img src="${data.url}"></a>` },
                     { label: 'BBCode', text: `[img]${data.url}[/img]` },
                   ].map((item, i) => (
-                    <div key={`input-${i}`} className="group flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 transition focus-within:border-blue-400 focus-within:bg-white hover:border-blue-300">
+                    <div key={`input-${i}`} className="group flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 transition focus-within:border-cyan-400 focus-within:bg-white hover:border-cyan-300">
                       <span className="w-16 shrink-0 text-[11px] font-medium text-slate-400">{item.label}</span>
                       <input
                         readOnly
@@ -315,7 +311,7 @@ export default function Home() {
                         type="button"
                         onClick={() => handleCopy(item.text)}
                         title="复制"
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-blue-50 hover:text-blue-600"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-cyan-50 hover:text-cyan-600"
                       >
                         {COPY_ICON}
                       </button>
@@ -327,61 +323,29 @@ export default function Home() {
           </div>
         );
       case 'htmlLinks':
-        return (
-          <div ref={parentRef} onClick={handleCopyCode} className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">点击任意处复制全部</span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-600">{COPY_ICON} 复制全部</span>
-            </div>
-            <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
-              {uploadedImages.map((data, index) => (
-                <code key={index} className="block break-all font-mono text-xs leading-relaxed text-slate-700">{`<img src="${data.url}" alt="${data.name}" />`}</code>
-              ))}
-            </div>
-          </div>
-        );
       case 'markdownLinks':
-        return (
-          <div ref={parentRef} onClick={handleCopyCode} className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">点击任意处复制全部</span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-600">{COPY_ICON} 复制全部</span>
-            </div>
-            <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
-              {uploadedImages.map((data, index) => (
-                <code key={index} className="block break-all font-mono text-xs leading-relaxed text-slate-700">{`![${data.name}](${data.url})`}</code>
-              ))}
-            </div>
-          </div>
-        );
       case 'bbcodeLinks':
+      case 'viewLinks': {
+        const toText = {
+          htmlLinks: (d) => `<img src="${d.url}" alt="${d.name}" />`,
+          markdownLinks: (d) => `![${d.name}](${d.url})`,
+          bbcodeLinks: (d) => `[img]${d.url}[/img]`,
+          viewLinks: (d) => `${d.url}`,
+        };
         return (
-          <div ref={parentRef} onClick={handleCopyCode} className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300">
+          <div ref={parentRef} onClick={handleCopyCode} className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-cyan-300">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-medium text-slate-500">点击任意处复制全部</span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-600">{COPY_ICON} 复制全部</span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-50 px-2.5 py-1 text-xs font-medium text-cyan-700">{COPY_ICON} 复制全部</span>
             </div>
             <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
               {uploadedImages.map((data, index) => (
-                <code key={index} className="block break-all font-mono text-xs leading-relaxed text-slate-700">{`[img]${data.url}[/img]`}</code>
+                <code key={index} className="block break-all font-mono text-xs leading-relaxed text-slate-700">{toText[activeTab](data)}</code>
               ))}
             </div>
           </div>
         );
-      case 'viewLinks':
-        return (
-          <div ref={parentRef} onClick={handleCopyCode} className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">点击任意处复制全部</span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-600">{COPY_ICON} 复制全部</span>
-            </div>
-            <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
-              {uploadedImages.map((data, index) => (
-                <code key={index} className="block break-all font-mono text-xs leading-relaxed text-slate-700">{`${data.url}`}</code>
-              ))}
-            </div>
-          </div>
-        );
+      }
       default:
         return null;
     }
@@ -398,7 +362,7 @@ export default function Home() {
       case 'user':
         return <LoginButton onClick={handleSignOut}>登出</LoginButton>;
       case 'admin':
-        return <Link href="/admin"><LoginButton>管理后台</LoginButton></Link>;
+        return <Link href="/admin"><LoginButton>控制台</LoginButton></Link>;
       default:
         return <Link href="/login"><LoginButton>登录</LoginButton></Link>;
     }
@@ -406,201 +370,223 @@ export default function Home() {
 
   return (
     <main
-      className="flex min-h-screen w-full flex-col bg-[#f8fafc] text-slate-900"
-      style={{ backgroundImage: 'radial-gradient(ellipse 85% 45% at 50% -10%, rgba(99,102,241,0.11), transparent 65%)' }}
+      className="flex min-h-screen w-full flex-col text-slate-800"
+      style={{
+        backgroundColor: '#f4f9fc',
+        backgroundImage: 'linear-gradient(rgba(8,145,178,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(8,145,178,0.045) 1px, transparent 1px), radial-gradient(ellipse 75% 42% at 50% 0%, rgba(56,189,248,0.18), transparent 70%)',
+        backgroundSize: '44px 44px, 44px 44px, 100% 100%',
+      }}
     >
-      <header className="sticky top-0 z-40 h-16 w-full border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
+      <header className="sticky top-0 z-40 h-14 w-full border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-full w-full max-w-5xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-sm text-white shadow-sm shadow-blue-500/30">
-              <FontAwesomeIcon icon={faImages} />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-500 to-sky-600 text-white shadow-sm shadow-cyan-500/25">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 17v2a1 1 0 001 1h14a1 1 0 001-1v-2" />
+              </svg>
             </span>
-            <span className="text-base font-semibold tracking-tight text-slate-900">图床</span>
-            <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200/70 sm:inline-flex">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-              在线
-            </span>
-          </div>
-          <div className="flex items-center gap-2">{renderButton()}</div>
-        </div>
-      </header>
-
-      <div className="mx-auto w-full max-w-5xl flex-1 px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
-        <div className="mb-6 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-medium text-blue-700 ring-1 ring-blue-100">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-              简单 · 快速 · 稳定
-            </div>
-            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">图片与视频上传</h1>
-            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-500">
-              <span>单文件最大 5 MB</span>
-              <span className="text-slate-300">·</span>
-              <span>已托管 <b className="font-semibold text-blue-600">{Total}</b> 张图片</span>
-              <span className="text-slate-300">·</span>
-              <span>你的 IP：<code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600">{IP || '获取中'}</code></span>
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 self-start rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-sm sm:self-auto">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">{CHANNEL_ICON}</div>
-            <div className="flex flex-col">
-              <label htmlFor="upload-channel" className="text-[11px] font-medium text-slate-400">上传通道</label>
-              <div className="relative">
-                <select
-                  id="upload-channel"
-                  value={selectedOption}
-                  onChange={handleSelectChange}
-                  className="mt-0.5 cursor-pointer appearance-none bg-transparent pr-5 text-sm font-semibold text-slate-800 outline-none"
-                >
-                  <option value="tg">TG(会失效)</option>
-                  <option value="tgchannel">TG_Channel</option>
-                  <option value="r2">R2</option>
-                  <option value="58img">58img</option>
-                </select>
-                <svg viewBox="0 0 20 20" fill="currentColor" className="pointer-events-none absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/4 text-slate-400" aria-hidden="true">
-                  <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div
-          onDrop={handleDrop}
-          onDragOver={handleDragOver}
-          onDragEnter={() => setIsDragging(true)}
-          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false); }}
-          onPaste={handlePaste}
-          style={{ minHeight: calculateMinHeight() }}
-          className={`relative rounded-2xl border-2 border-dashed p-4 transition-all duration-200 sm:p-5 ${
-            isDragging
-              ? 'border-blue-500 bg-blue-50/70 shadow-inner'
-              : 'border-slate-300/80 bg-white/75 hover:border-blue-400/80 hover:bg-white'
-          }`}
-        >
-          <LoadingOverlay loading={uploading} />
-          {selectedFiles.length === 0 ? (
-            <div className="flex min-h-[260px] flex-col items-center justify-center text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-xl text-white shadow-lg shadow-blue-500/25">
-                <FontAwesomeIcon icon={faUpload} />
-              </div>
-              <p className="mt-4 text-base font-medium text-slate-800">拖拽文件到这里，或点击下方按钮选择</p>
-              <p className="mt-1.5 text-sm text-slate-400">
-                也支持直接 <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-xs text-slate-500">Ctrl</kbd> +{' '}
-                <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-xs text-slate-500">V</kbd> 粘贴截图
-              </p>
-              <label
-                htmlFor="file-upload"
-                className="mt-5 cursor-pointer rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-500 active:scale-[0.98]"
-              >
-                浏览文件
-              </label>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              {selectedFiles.map((file, index) => (
-                <div
-                  key={index}
-                  className="group relative w-40 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-                >
-                  <div
-                    className="relative aspect-square w-full cursor-pointer overflow-hidden"
-                    style={{ backgroundImage: 'repeating-conic-gradient(#f1f5f9 0% 25%, #ffffff 0% 50%)', backgroundSize: '16px 16px' }}
-                    onClick={() => handleImageClick(index)}
-                  >
-                    {file.type.startsWith('image/') && (
-                      <img src={URL.createObjectURL(file)} alt={file.name} className="h-full w-full object-contain" />
-                    )}
-                    {file.type.startsWith('video/') && (
-                      <video src={URL.createObjectURL(file)} controls className="h-full w-full object-contain" />
-                    )}
-                    {!file.type.startsWith('image/') && !file.type.startsWith('video/') && (
-                      <div className="flex h-full w-full items-center justify-center p-3 text-center text-xs text-slate-500">{file.name}</div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); handleRemoveImage(index); }}
-                      title="移除"
-                      className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/70 text-white opacity-0 backdrop-blur transition group-hover:opacity-100 hover:bg-red-500"
-                    >
-                      <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" /></svg>
-                    </button>
-                  </div>
-                  <div className="p-2.5">
-                    <p className="truncate text-xs font-medium text-slate-700" title={file.name}>{file.name}</p>
-                    <div className="mt-2 flex items-center justify-between">
-                      <span className="text-[11px] text-slate-400">{(file.size / 1024).toFixed(0)} KB</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleImageClick(index)}
-                          title="放大预览"
-                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
-                        >
-                          <FontAwesomeIcon icon={faSearchPlus} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpload(file)}
-                          title="单独上传"
-                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-xs text-emerald-600 transition hover:bg-emerald-500 hover:text-white"
-                        >
-                          <FontAwesomeIcon icon={faUpload} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <label
-              htmlFor="file-upload"
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-700 active:scale-[0.98]"
-            >
-              <FontAwesomeIcon icon={faImages} className="text-xs" />
-              选择图片
-            </label>
-            <input id="file-upload" type="file" className="hidden" onChange={handleFileChange} multiple />
-            <div className="text-sm text-slate-500">
-              已选择 <b className="font-semibold text-slate-800">{selectedFiles.length}</b> 个文件
-              {selectedFiles.length > 0 && <span className="text-slate-400"> · {getTotalSizeInMB(selectedFiles)} MB</span>}
+            <div className="flex flex-col leading-none">
+              <span className="text-sm font-bold tracking-wider text-slate-800">TELEGRAPH / IMAGE</span>
+              <span className="mt-1 text-[9px] font-medium tracking-[0.22em] text-slate-400">MEDIA STORAGE</span>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleClear}
-              disabled={selectedFiles.length === 0}
-              className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <FontAwesomeIcon icon={faTrashAlt} className="mr-1.5 text-xs" />
-              清除
-            </button>
-            <button
-              type="button"
-              onClick={() => handleUpload()}
-              disabled={uploading || selectedFiles.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm shadow-blue-500/25 transition hover:from-blue-500 hover:to-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <FontAwesomeIcon icon={faUpload} className="text-xs" />
-              {uploading ? '上传中…' : '开始上传'}
-            </button>
+            <span className="hidden items-center gap-1.5 rounded-full border border-cyan-100 bg-cyan-50/80 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-cyan-700 sm:inline-flex">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-500" />
+              ONLINE
+            </span>
+            {renderButton()}
           </div>
         </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-5xl flex-1 px-4 pb-10 pt-9 sm:px-6 sm:pt-11">
+        <div className="mb-6">
+          <div className="flex items-center gap-2.5">
+            <span className="h-px w-7 bg-cyan-500" />
+            <span className="text-[10px] font-semibold tracking-[0.22em] text-cyan-600">SECURE MEDIA UPLINK</span>
+          </div>
+          <h1 className="mt-3 text-3xl font-bold tracking-tight text-cyan-700 sm:text-[34px]">文件上传节点</h1>
+          <p className="mt-2 text-sm text-slate-500">
+            文件直传 Telegram 频道存储，生成可复制链接；支持图片与视频，单文件上限 5 MB，无需登录即可上传。
+          </p>
+        </div>
+
+        <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-5 py-3.5 shadow-sm">
+            <div className="text-[11px] font-medium text-slate-400">已托管</div>
+            <div className="mt-1 text-base font-semibold text-cyan-700">{Total} <span className="text-xs font-normal text-slate-400">张图片</span></div>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-5 py-3.5 shadow-sm">
+            <div className="text-[11px] font-medium text-slate-400">你的 IP</div>
+            <div className="mt-1 break-all font-mono text-xs font-medium text-cyan-700" title={IP}>{IP || '获取中'}</div>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-5 py-3.5 shadow-sm">
+            <div className="text-[11px] font-medium text-slate-400">存储节点</div>
+            <div className="mt-1 text-base font-semibold tracking-wide text-cyan-700">{CHANNEL_LABELS[selectedOption]?.short || selectedOption}</div>
+          </div>
+        </div>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.05)]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+            <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.16em] text-slate-600">
+              <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 text-cyan-500" aria-hidden="true">
+                <path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z" />
+              </svg>
+              上传通道
+            </div>
+            <div className="relative flex items-center">
+              <select
+                value={selectedOption}
+                onChange={handleSelectChange}
+                className="cursor-pointer appearance-none bg-transparent pr-5 text-xs font-medium text-cyan-700 outline-none"
+              >
+                {Object.entries(CHANNEL_LABELS).map(([value, item]) => (
+                  <option key={value} value={value}>{item.option}</option>
+                ))}
+              </select>
+              <svg viewBox="0 0 20 20" fill="currentColor" className="pointer-events-none absolute right-0 h-3.5 w-3.5 text-slate-400" aria-hidden="true">
+                <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+              </svg>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <div
+              onDrop={handleDrop}
+              onDragOver={handleDragOver}
+              onDragEnter={() => setIsDragging(true)}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false); }}
+              onPaste={handlePaste}
+              style={{ minHeight: calculateMinHeight() }}
+              className={`relative rounded-xl border border-dashed p-4 transition-all duration-200 ${
+                isDragging
+                  ? 'border-cyan-500 bg-cyan-50/80'
+                  : 'border-cyan-400/70 bg-cyan-50/25 hover:border-cyan-500 hover:bg-cyan-50/45'
+              }`}
+            >
+              <LoadingOverlay loading={uploading} />
+              {selectedFiles.length === 0 ? (
+                <div className="flex min-h-[260px] flex-col items-center justify-center text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-cyan-200 bg-white text-cyan-600 shadow-sm">
+                    <FontAwesomeIcon icon={faImages} className="text-lg" />
+                  </div>
+                  <p className="mt-4 text-sm font-medium text-slate-700">拖拽文件到这里，或粘贴截图</p>
+                  <p className="mt-2 text-[10px] font-medium tracking-[0.16em] text-slate-400">
+                    DROP · PASTE · SELECT &nbsp;/&nbsp; JPG PNG GIF MP4
+                  </p>
+                  <label
+                    htmlFor="file-upload"
+                    className="mt-5 cursor-pointer rounded-lg border border-cyan-200 bg-white px-4 py-1.5 text-xs font-medium text-cyan-700 shadow-sm transition hover:border-cyan-400 hover:bg-cyan-50"
+                  >
+                    浏览本地文件
+                  </label>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-3">
+                  {selectedFiles.map((file, index) => (
+                    <div
+                      key={index}
+                      className="group relative w-40 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                    >
+                      <div
+                        className="relative aspect-square w-full cursor-pointer overflow-hidden"
+                        style={{ backgroundImage: 'repeating-conic-gradient(#f1f5f9 0% 25%, #ffffff 0% 50%)', backgroundSize: '16px 16px' }}
+                        onClick={() => handleImageClick(index)}
+                      >
+                        {file.type.startsWith('image/') && (
+                          <img src={URL.createObjectURL(file)} alt={file.name} className="h-full w-full object-contain" />
+                        )}
+                        {file.type.startsWith('video/') && (
+                          <video src={URL.createObjectURL(file)} controls className="h-full w-full object-contain" />
+                        )}
+                        {!file.type.startsWith('image/') && !file.type.startsWith('video/') && (
+                          <div className="flex h-full w-full items-center justify-center p-3 text-center text-xs text-slate-500">{file.name}</div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleRemoveImage(index); }}
+                          title="移除"
+                          className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/70 text-white opacity-0 backdrop-blur transition group-hover:opacity-100 hover:bg-red-500"
+                        >
+                          <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" /></svg>
+                        </button>
+                      </div>
+                      <div className="p-2.5">
+                        <p className="truncate text-xs font-medium text-slate-700" title={file.name}>{file.name}</p>
+                        <div className="mt-2 flex items-center justify-between">
+                          <span className="text-[11px] text-slate-400">{(file.size / 1024).toFixed(0)} KB</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleImageClick(index)}
+                              title="放大预览"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-600 transition hover:bg-cyan-50 hover:text-cyan-600"
+                            >
+                              <FontAwesomeIcon icon={faSearchPlus} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpload(file)}
+                              title="单独上传"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-xs text-cyan-700 transition hover:bg-cyan-500 hover:text-white"
+                            >
+                              <FontAwesomeIcon icon={faUpload} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <label
+                  htmlFor="file-upload"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-sm transition hover:border-cyan-300 hover:text-cyan-700 active:scale-[0.98]"
+                >
+                  <FontAwesomeIcon icon={faImages} className="text-xs" />
+                  选择文件
+                </label>
+                <input id="file-upload" type="file" className="hidden" onChange={handleFileChange} multiple />
+                <span className="text-xs text-slate-500">
+                  <b className="font-semibold text-slate-700">{selectedFiles.length}</b> 个 · {getTotalSizeInMB(selectedFiles)} MB
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  disabled={selectedFiles.length === 0}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <FontAwesomeIcon icon={faTrashAlt} className="mr-1.5 text-[11px]" />
+                  清空
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleUpload()}
+                  disabled={uploading || selectedFiles.length === 0}
+                  className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-sky-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-cyan-500/25 transition hover:from-cyan-400 hover:to-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FontAwesomeIcon icon={faUpload} className="text-[11px]" />
+                  {uploading ? '上传中…' : '开始上传'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <ToastContainer />
 
         {uploadedImages.length > 0 && (
-          <section className="mt-8">
+          <section className="mt-7">
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">上传结果</h2>
+                <h2 className="text-base font-semibold text-slate-800">上传结果</h2>
                 <p className="mt-0.5 text-xs text-slate-400">点击任意链接即可复制 · 共 {uploadedImages.length} 个文件</p>
               </div>
               <div className="flex flex-wrap gap-1 self-start rounded-xl border border-slate-200/80 bg-white p-1 shadow-sm sm:self-auto">
@@ -611,7 +597,7 @@ export default function Home() {
                     onClick={() => setActiveTab(tab.key)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                       activeTab === tab.key
-                        ? 'bg-slate-900 text-white shadow-sm'
+                        ? 'bg-cyan-600 text-white shadow-sm'
                         : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
                     }`}
                   >
@@ -653,7 +639,7 @@ export default function Home() {
         </div>
       )}
 
-      <div className="mt-auto border-t border-slate-200/80 bg-white/80">
+      <div className="mt-auto py-4">
         <Footer />
       </div>
     </main>
