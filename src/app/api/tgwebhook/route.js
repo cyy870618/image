@@ -2,6 +2,9 @@ export const runtime = 'edge';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 
 // Telegram Bot Webhook：在 TG 私聊/群里给机器人发图 → 自动入库并返回图床链接
+// 1) 发图时附带文字 = 直接备注名字（写入 D1 imginfo.referer，后台显示并可按名字搜索）
+// 2) 直接发名字（如 qinglong）→ 搜索已备注图片并回复可复制的链接
+// 3) 回复图片消息 + /name 名字 → 补设或修改备注；回复图片 + /link → 只取链接
 // 设置方式：https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<域名>/api/tgwebhook
 
 const KIND_LABEL = {
@@ -13,6 +16,13 @@ const KIND_LABEL = {
   video_note: '视频',
   sticker: '贴纸',
 };
+
+const HELP_TEXT =
+  '直接给我发图片、视频或文件，我会自动上传到图床并回复可复制的链接。\n\n' +
+  '· 发图时附带一句文字，就是这张图的名字/备注（如 qinglong），后台会显示，也能按名字搜。\n' +
+  '· 直接给我发图片名字（如 qinglong），我会找出对应图片并回复链接。\n' +
+  '· 回复某张图片消息并发送 /name 名字，可以补设或修改备注；发送 /link 只取链接不重复入库。\n\n' +
+  '链接会保留在本对话里，随时往上翻即可复制；图片也会同步出现在图床后台。';
 
 function extractFile(msg) {
   if (!msg) return null;
@@ -32,6 +42,15 @@ function extractFile(msg) {
   return null;
 }
 
+// 支持从「原图消息」或「机器人回复的含链接消息」里解析 file_id
+function fileIdFromMessage(msg) {
+  const file = extractFile(msg);
+  if (file) return file.file_id;
+  const text = String(msg?.text || msg?.caption || '');
+  const match = text.match(/\/api\/cfile\/([A-Za-z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
 async function getNowTime() {
   return new Intl.DateTimeFormat('zh-CN', {
     timeZone: 'Asia/Shanghai',
@@ -45,13 +64,16 @@ async function getNowTime() {
   }).format(new Date());
 }
 
-async function recordExists(db, url) {
+async function findRecordByFileId(db, fileId) {
   try {
-    const row = await db.prepare('SELECT 1 FROM imginfo WHERE url = ? LIMIT 1').bind(url).first();
-    return Boolean(row);
+    const row = await db
+      .prepare('SELECT url, referer FROM imginfo WHERE url LIKE ? ORDER BY id DESC LIMIT 1')
+      .bind(`%/api/cfile/${fileId}`)
+      .first();
+    return row || null;
   } catch (error) {
-    console.error('[tgwebhook] select error:', error);
-    return false;
+    console.error('[tgwebhook] find error:', error);
+    return null;
   }
 }
 
@@ -61,10 +83,30 @@ async function insertRecord(db, url, referer, ip, time) {
   ).bind(url, referer, ip, time).run();
 }
 
+async function setName(db, url, name) {
+  await db.prepare('UPDATE imginfo SET referer = ? WHERE url = ?').bind(name, url).run();
+}
+
+// 按备注名字搜索，精确匹配优先，其他按最新排序
+async function searchByName(db, keyword, limit = 8) {
+  const escaped = keyword.replace(/[\\%_]/g, '\\$&');
+  const like = `%${escaped}%`;
+  const { results } = await db
+    .prepare(
+      `SELECT url, referer FROM imginfo
+       WHERE referer LIKE ? ESCAPE '\\' AND referer NOT IN ('TelegramBot', '')
+       ORDER BY (CASE WHEN lower(referer) = lower(?) THEN 0 ELSE 1 END), id DESC
+       LIMIT ?`
+    )
+    .bind(like, keyword, limit)
+    .all();
+  return results || [];
+}
+
 async function sendMessage(env, chatId, text, replyTo) {
   const body = {
     chat_id: chatId,
-    text,
+    text: text.slice(0, 4000),
     disable_web_page_preview: true,
   };
   if (replyTo) body.reply_to_message_id = replyTo;
@@ -106,31 +148,102 @@ export async function POST(request) {
 
   // 命令：/start /help
   if (/^\/(start|help)(@\S+)?$/.test(text)) {
-    await sendMessage(
-      env,
-      chatId,
-      '直接给我发图片、视频或文件，我会自动上传到图床并回复可复制的链接。\n\n发图时附带一句文字说明（作为图片备注），后台会显示这个备注，也能按备注搜索。\n\n链接会保留在本对话里，随时往上翻即可复制；图片也会同步出现在图床后台。\n\n回复任意一条图片消息并发送 /link，可以只取链接不重复入库。',
-      replyTo
-    );
+    await sendMessage(env, chatId, HELP_TEXT, replyTo);
     return Response.json({ ok: true, action: 'help' });
   }
 
-  // 命令：回复一条图片消息取链接（不重复入库）
+  // 命令：回复一条图片消息（或机器人回复的链接消息）取链接，不重复入库
   if (/^\/link(@\S+)?$/.test(text)) {
-    const target = msg.reply_to_message;
-    const file = extractFile(target);
-    if (!file) {
+    const fileId = fileIdFromMessage(msg.reply_to_message);
+    if (!fileId) {
       await sendMessage(env, chatId, '请回复一条包含图片/视频/文件的消息再发送 /link。', replyTo);
       return Response.json({ ok: true, action: 'link_missing' });
     }
-    const url = `${origin}/api/cfile/${file.file_id}`;
-    await sendMessage(env, chatId, `${file.kind}链接：\n${url}`, replyTo);
+    const url = `${origin}/api/cfile/${fileId}`;
+    await sendMessage(env, chatId, `${extractFile(msg.reply_to_message)?.kind || '图片'}链接：\n${url}`, replyTo);
     return Response.json({ ok: true, action: 'link', url });
   }
 
+  // 命令：回复图片并 /name 名字 → 补设或修改备注（同步后台）
+  if (/^\/name(@\S+)?/.test(text)) {
+    const name = text.replace(/^\/name(@\S+)?\s*/i, '').trim().slice(0, 120);
+    const fileId = fileIdFromMessage(msg.reply_to_message);
+    if (!fileId) {
+      await sendMessage(env, chatId, '请回复一张图片（或机器人回复的链接消息），再发送 /name 名字。', replyTo);
+      return Response.json({ ok: true, action: 'name_no_target' });
+    }
+    if (!name) {
+      await sendMessage(env, chatId, '用法：回复图片消息并发送 /name qinglong', replyTo);
+      return Response.json({ ok: true, action: 'name_empty' });
+    }
+    const url = `${origin}/api/cfile/${fileId}`;
+    let ok = true;
+    if (env.IMG) {
+      try {
+        const existing = await findRecordByFileId(env.IMG, fileId);
+        if (existing) {
+          await setName(env.IMG, existing.url, name);
+        } else {
+          const ip = (request.headers.get('x-forwarded-for') || 'Telegram').split(',')[0].trim();
+          await insertRecord(env.IMG, url, name, ip, await getNowTime());
+        }
+      } catch (error) {
+        ok = false;
+        console.error('[tgwebhook] /name error:', error);
+      }
+    }
+    await sendMessage(
+      env,
+      chatId,
+      `${ok ? `已备注为「${name}」` : `备注「${name}」暂未同步到后台`}：\n${url}`,
+      replyTo
+    );
+    return Response.json({ ok: true, action: 'name', name, url });
+  }
+
+  // 命令：/find 关键词 或 /search 关键词 → 按名字搜索
+  const searchCmd = text.match(/^\/(find|search)(@\S+)?\s*([\s\S]*)$/i);
+  if (searchCmd) {
+    const keyword = searchCmd[3].trim();
+    if (!keyword) {
+      await sendMessage(env, chatId, '用法：/find qinglong，或直接给我发图片名字。', replyTo);
+      return Response.json({ ok: true, action: 'search_empty' });
+    }
+    if (!env.IMG) {
+      await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法搜索。', replyTo);
+      return Response.json({ ok: true, action: 'search_no_db' });
+    }
+    const rows = await searchByName(env.IMG, keyword);
+    if (!rows.length) {
+      await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
+      return Response.json({ ok: true, action: 'search_empty_result', keyword });
+    }
+    const lines = rows.map((r, i) => `${i + 1}. ${r.referer}\n${r.url}`);
+    const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
+    await sendMessage(env, chatId, `找到「${keyword}」相关图片：\n\n${lines.join('\n\n')}${more}`, replyTo);
+    return Response.json({ ok: true, action: 'search', keyword, count: rows.length });
+  }
+
   const file = extractFile(msg);
+  // 纯文字消息（非命令）→ 当作图片名字搜索并回复链接
   if (!file) {
-    return Response.json({ ok: true, ignored: 'no media' });
+    if (!text || text.startsWith('/')) {
+      return Response.json({ ok: true, ignored: 'no media or text' });
+    }
+    const keyword = text.slice(0, 80);
+    if (!env.IMG) {
+      await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法搜索。', replyTo);
+      return Response.json({ ok: true, action: 'search_no_db' });
+    }
+    const rows = await searchByName(env.IMG, keyword);
+    if (!rows.length) {
+      await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
+      return Response.json({ ok: true, action: 'search_empty_result', keyword });
+    }
+    const lines = rows.map((r, i) => `${i + 1}. ${r.referer}\n${r.url}`);
+    const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
+    await sendMessage(env, chatId, `找到「${keyword}」相关图片：\n\n${lines.join('\n\n')}${more}`, replyTo);
+    return Response.json({ ok: true, action: 'search', keyword, count: rows.length });
   }
 
   const url = `${origin}/api/cfile/${file.file_id}`;
@@ -140,21 +253,31 @@ export async function POST(request) {
   const referer = caption || 'TelegramBot';
   const nowTime = await getNowTime();
 
-  let added = false;
+  let action = 'exists';
   if (env.IMG) {
     try {
-      if (!(await recordExists(env.IMG, url))) {
+      const existing = await findRecordByFileId(env.IMG, file.file_id);
+      if (!existing) {
         await insertRecord(env.IMG, url, referer, ip, nowTime);
-        added = true;
+        action = 'added';
+      } else if (caption && existing.referer !== caption) {
+        // 同一张图再次发送并带新备注时，更新名字而不是重复入库
+        await setName(env.IMG, existing.url, caption);
+        action = 'renamed';
       }
     } catch (error) {
       console.error('[tgwebhook] insert error:', error);
     }
   }
 
-  const tip = added ? '\n（已同步到图床后台）' : '';
+  const tip =
+    action === 'added'
+      ? '\n（已同步到图床后台）'
+      : action === 'renamed'
+      ? '\n（已更新备注并同步后台）'
+      : '';
   const noteTip = caption ? `\n备注：${caption}` : '';
   await sendMessage(env, chatId, `${file.kind}已上传${tip}${noteTip}：\n${url}`, replyTo);
 
-  return Response.json({ ok: true, action: 'upload', url, added });
+  return Response.json({ ok: true, action: 'upload', url, actionType: action });
 }
