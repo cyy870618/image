@@ -4,7 +4,7 @@ import { CATEGORIES, categoryOf } from '@/lib/categories';
 
 // Telegram Bot Webhook：在 TG 私聊/群里给机器人发图 → 自动入库并返回图床链接
 // 1) 发图时附带文字 = 直接备注名字（写入 D1 imginfo.referer，后台显示并可按名字搜索）
-// 2) 直接发名字（如 qinglong）→ 搜索已备注图片并回复可复制的链接
+// 2) 直接发名字（如 qinglong）或 /分类 → 搜索并发送带序号的图片，回复序号只取对应链接
 // 3) 回复图片消息 + /name 名字 → 补设或修改备注；回复图片 + /link → 只取链接
 // 设置方式：https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<域名>/api/tgwebhook
 
@@ -21,10 +21,10 @@ const KIND_LABEL = {
 const HELP_TEXT =
   '直接给我发图片、视频或文件，我会自动上传到图床并回复可复制的链接。\n\n' +
   '· 发图时附带一句文字，就是这张图的名字/备注（如 qinglong），后台会显示，也能按名字搜。\n' +
-  '· 直接给我发图片名字（如 qinglong），我会找出对应图片并回复链接。\n' +
-  '· 发 /分类 可查看功能分类（如 /开发工具、/影音媒体），或发送 /cat 影音媒体 按类浏览。\n' +
+  '· 直接给我发图片名字（如 qinglong），我会附上图片并编号；回复序号（如 1）即可只取该图链接。\n' +
+  '· 发 /分类 查看功能分类，发 /开发工具、/影音媒体 或 /cat 影音媒体 按类浏览。\n' +
   '· 回复某张图片消息并发送 /name 名字，可以补设或修改备注；发送 /link 只取链接不重复入库。\n\n' +
-  '链接会保留在本对话里，随时往上翻即可复制；图片也会同步出现在图床后台。';
+  '图片也会同步出现在图床后台。';
 
 function extractFile(msg) {
   if (!msg) return null;
@@ -50,6 +50,11 @@ function fileIdFromMessage(msg) {
   if (file) return file.file_id;
   const text = String(msg?.text || msg?.caption || '');
   const match = text.match(/\/(?:api\/)?cfile\/([A-Za-z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
+function fileIdOfUrl(url) {
+  const match = String(url || '').match(/\/(?:api\/)?cfile\/([A-Za-z0-9_-]+)/);
   return match ? match[1] : null;
 }
 
@@ -124,29 +129,6 @@ async function listByCategory(db, category, limit = 8) {
   return results || [];
 }
 
-// 把搜索结果按功能分类分组展示
-function formatResults(rows, origin) {
-  const groups = new Map();
-  for (const r of rows) {
-    const cat = r.category || '其他';
-    if (!groups.has(cat)) groups.set(cat, []);
-    groups.get(cat).push([r.referer, fullUrl(origin, r.url)]);
-  }
-  return [...groups.entries()]
-    .map(([cat, items]) => `【${cat}】\n${items.map(([name, url], i) => `${i + 1}. ${name}\n${url}`).join('\n')}`)
-    .join('\n\n');
-}
-
-async function replySearch(env, chatId, replyTo, origin, keyword, rows) {
-  if (!rows.length) {
-    await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
-    return { ok: true, action: 'search_empty_result', keyword };
-  }
-  const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
-  await sendMessage(env, chatId, `找到「${keyword}」相关图片：\n\n${formatResults(rows, origin)}${more}`, replyTo);
-  return { ok: true, action: 'search', keyword, count: rows.length };
-}
-
 async function sendMessage(env, chatId, text, replyTo) {
   const body = {
     chat_id: chatId,
@@ -160,6 +142,75 @@ async function sendMessage(env, chatId, text, replyTo) {
     body: JSON.stringify(body),
   });
   return res.ok;
+}
+
+async function sendPhoto(env, chatId, fileId, caption) {
+  const res = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendPhoto`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      photo: fileId,
+      caption: caption.slice(0, 1000),
+    }),
+  });
+  return res.ok;
+}
+
+// 按会话保存最近一次搜索的序号→链接映射（Edge 无状态，落在 D1）
+async function saveSearchCache(env, chatId, items) {
+  if (!env.IMG || !items.length) return;
+  try {
+    await env.IMG.prepare(
+      'INSERT OR REPLACE INTO tg_search_cache (chat_id, items, created_at) VALUES (?, ?, ?)'
+    ).bind(String(chatId), JSON.stringify(items), Date.now()).run();
+  } catch (error) {
+    console.error('[tgwebhook] cache save error:', error);
+  }
+}
+
+async function loadSearchCache(env, chatId) {
+  if (!env.IMG) return [];
+  try {
+    const row = await env.IMG.prepare('SELECT items FROM tg_search_cache WHERE chat_id = ?')
+      .bind(String(chatId)).first();
+    return row?.items ? JSON.parse(row.items) : [];
+  } catch (error) {
+    console.error('[tgwebhook] cache load error:', error);
+    return [];
+  }
+}
+
+// 发送带序号的图片结果；file_id 失效时降级成纯文本，保证序号与链接始终一致
+async function sendNumberedResults(env, chatId, replyTo, origin, title, rows, moreText = '') {
+  const items = rows.map((r) => ({
+    name: r.referer,
+    url: fullUrl(origin, r.url),
+    category: r.category || '其他',
+    file_id: fileIdOfUrl(r.url),
+  }));
+  await saveSearchCache(env, chatId, items);
+
+  let photoCount = 0;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const caption = `${i + 1}. ${it.name}【${it.category}】\n${it.url}`;
+    let ok = false;
+    if (it.file_id) {
+      try {
+        ok = await sendPhoto(env, chatId, it.file_id, caption);
+      } catch (error) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      await sendMessage(env, chatId, caption, i === 0 ? replyTo : undefined);
+    } else {
+      photoCount++;
+    }
+  }
+  await sendMessage(env, chatId, `${title}${moreText}\n回复序号 1~${items.length} 可只取对应链接`, undefined);
+  return { photoCount, count: items.length };
 }
 
 export async function GET() {
@@ -194,6 +245,20 @@ export async function POST(request) {
   if (/^\/(start|help)(@\S+)?$/.test(text)) {
     await sendMessage(env, chatId, HELP_TEXT, replyTo);
     return Response.json({ ok: true, action: 'help' });
+  }
+
+  // 回复搜索结果中的某张图并发送序号（或 /pick N）→ 只返回该图链接
+  const pickMatch = text.match(/^(?:\/(?:pick|get|序号)\s*)?(\d{1,2})(?:@\S+)?$/);
+  if (pickMatch && (msg.reply_to_message || text.startsWith('/'))) {
+    const index = Number(pickMatch[1]) - 1;
+    const items = await loadSearchCache(env, chatId);
+    const item = items[index];
+    if (!item) {
+      await sendMessage(env, chatId, '没有这个序号对应的图片，请先发图片名字搜索。', replyTo);
+      return Response.json({ ok: true, action: 'pick_invalid', index: index + 1 });
+    }
+    await sendMessage(env, chatId, `${index + 1}. ${item.name}\n${item.url}`, replyTo);
+    return Response.json({ ok: true, action: 'pick', index: index + 1, url: item.url });
   }
 
   // 命令：回复一条图片消息（或机器人回复的链接消息）取链接，不重复入库
@@ -266,8 +331,8 @@ export async function POST(request) {
       return Response.json({ ok: true, action: 'cat_empty', category });
     }
     const more = rows.length === 8 ? '\n（仅显示前 8 条）' : '';
-    await sendMessage(env, chatId, `【${category}】共 ${rows.length} 条预览：\n\n${formatResults(rows, origin)}${more}`, replyTo);
-    return Response.json({ ok: true, action: 'category', category, count: rows.length });
+    const res = await sendNumberedResults(env, chatId, replyTo, origin, `【${category}】共 ${rows.length} 条预览：`, rows, more);
+    return Response.json({ ok: true, action: 'category', category, ...res });
   }
 
   // 命令：/find 关键词 或 /search 关键词 → 按名字搜索
@@ -282,11 +347,18 @@ export async function POST(request) {
       await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法搜索。', replyTo);
       return Response.json({ ok: true, action: 'search_no_db' });
     }
-    return Response.json(await replySearch(env, chatId, replyTo, origin, keyword, await searchByName(env.IMG, keyword)));
+    const rows = await searchByName(env.IMG, keyword);
+    if (!rows.length) {
+      await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
+      return Response.json({ ok: true, action: 'search_empty_result', keyword });
+    }
+    const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
+    const res = await sendNumberedResults(env, chatId, replyTo, origin, `找到「${keyword}」相关图片：`, rows, more);
+    return Response.json({ ok: true, action: 'search', keyword, ...res });
   }
 
   const file = extractFile(msg);
-  // 纯文字消息（非命令）→ 当作图片名字搜索并回复链接
+  // 纯文字消息（非命令）→ 当作图片名字搜索并回复带序号的图片
   if (!file) {
     if (!text || text.startsWith('/')) {
       return Response.json({ ok: true, ignored: 'no media or text' });
@@ -296,7 +368,14 @@ export async function POST(request) {
       await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法搜索。', replyTo);
       return Response.json({ ok: true, action: 'search_no_db' });
     }
-    return Response.json(await replySearch(env, chatId, replyTo, origin, keyword, await searchByName(env.IMG, keyword)));
+    const rows = await searchByName(env.IMG, keyword);
+    if (!rows.length) {
+      await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
+      return Response.json({ ok: true, action: 'search_empty_result', keyword });
+    }
+    const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
+    const res = await sendNumberedResults(env, chatId, replyTo, origin, `找到「${keyword}」相关图片：`, rows, more);
+    return Response.json({ ok: true, action: 'search', keyword, ...res });
   }
 
   const url = `${origin}/api/cfile/${file.file_id}`;

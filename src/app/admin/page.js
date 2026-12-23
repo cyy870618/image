@@ -2,7 +2,7 @@
 import { signOut } from "next-auth/react"
 import Table from "@/components/Table"
 import Gallery from "@/components/Gallery"
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ToastContainer, toast } from "react-toastify";
 import Link from 'next/link'
 // import { toast } from "react-toastify";
@@ -27,7 +27,10 @@ export default function Admin() {
       .catch(() => {});
   }, []);
 
+  const requestSeq = useRef(0);
+
   const getListdata = useCallback(async (page, category = selectedCategory, query = searchQuery) => {
+    const seq = ++requestSeq.current;
     try {
       const res = await fetch(`/api/admin/${view}`, {
         method: "POST",
@@ -42,10 +45,16 @@ export default function Admin() {
         })
       })
       const res_data = await res.json()
+      // 丢弃过期请求的响应，避免切换分类/搜索时旧结果覆盖新结果
+      if (seq !== requestSeq.current) return;
       if (!res_data?.success) {
         toast.error(res_data.message)
       } else {
-        setListData(res_data.data)
+        // 兜底：只保留符合当前分类的卡片，防止任何类别混显
+        const safeData = view === 'list' && category !== '全部'
+          ? res_data.data.filter((item) => (item.category || '其他') === category)
+          : res_data.data;
+        setListData(safeData)
         // 数据页用网格展示，每页 60 个正好铺满整行（列数 3/4/6/10 均可整除）；日志页仍按表格 10 条一页
         const pageSize = view === 'list' ? 60 : 10;
         const totalPages = Math.ceil(res_data.total / pageSize);
@@ -53,15 +62,15 @@ export default function Admin() {
       }
 
     } catch (error) {
-      toast.error(error.message)
+      if (seq === requestSeq.current) toast.error(error.message)
     }
 
-  })
+  }, [view, selectedCategory, searchQuery])
 
 
   useEffect(() => {
-    getListdata(currentPage)
-  }, [currentPage, view, selectedCategory]);
+    getListdata(currentPage, selectedCategory, searchQuery)
+  }, [currentPage, view, selectedCategory, getListdata]);
 
   // 分页控制按钮
   const handleNextPage = () => {
