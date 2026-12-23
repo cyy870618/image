@@ -318,9 +318,10 @@ export async function POST(request) {
     await sendMessage(env, chatId, `功能分类：${CATEGORIES.join(' / ')}\n\n发送 /cat 影音媒体 或直接发 /影音媒体 浏览该类图片。`, replyTo);
     return Response.json({ ok: true, action: 'categories' });
   }
-  const catCmd = text.match(/^\/(?:cat\s+)?([^\s@/]+)(?:@\S+)?$/);
-  if (catCmd && CATEGORIES.includes(catCmd[1])) {
-    const category = catCmd[1];
+  const catCmd = text.match(/^\/(?:cat\s+)?([^\s@/]+(?:\s+[^\s@/]+)*)(?:@\S+)?$/);
+  const catName = catCmd?.[1]?.trim();
+  if (catName && CATEGORIES.includes(catName)) {
+    const category = catName;
     if (!env.IMG) {
       await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法浏览。', replyTo);
       return Response.json({ ok: true, action: 'cat_no_db' });
