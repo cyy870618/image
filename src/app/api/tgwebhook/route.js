@@ -101,7 +101,8 @@ export async function POST(request) {
   const chatId = msg.chat.id;
   const replyTo = msg.message_id;
   const text = (msg.text || msg.caption || '').trim();
-  const origin = env.CUSTOM_DOMAIN || new URL(request.url).origin;
+  // 与网页上传保持一致，用当前可访问的主域名生成链接（如改用自定义域名，可换成 env.CUSTOM_DOMAIN || origin）
+  const origin = new URL(request.url).origin;
 
   // 命令：/start /help
   if (/^\/(start|help)(@\S+)?$/.test(text)) {
