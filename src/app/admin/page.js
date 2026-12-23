@@ -112,13 +112,13 @@ export default function Admin() {
               onClick={handleViewToggle}>
               切换到 {view === 'list' ? '日志页' : '数据页'}
             </button>
-            <form onSubmit={handleSearch} className="hidden sm:flex items-center">
+            <form onSubmit={handleSearch} className="flex items-center">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="border rounded p-2 w-40 mr-2"
-                placeholder="搜索"
+                className="border rounded p-2 w-32 sm:w-44 mr-2"
+                placeholder="备注/地址/日期"
               />
               <button type="submit" className="text-white px-4 py-2 transition ease-in-out delay-150 bg-blue-500 hover:scale-110 hover:bg-indigo-500 duration-300 rounded">
                 搜索

@@ -109,7 +109,7 @@ export async function POST(request) {
     await sendMessage(
       env,
       chatId,
-      '直接给我发图片、视频或文件，我会自动上传到图床并回复可复制的链接。\n\n链接会保留在本对话里，随时往上翻即可复制；图片也会同步出现在图床后台。\n\n回复任意一条图片消息并发送 /link，可以只取链接不重复入库。',
+      '直接给我发图片、视频或文件，我会自动上传到图床并回复可复制的链接。\n\n发图时附带一句文字说明（作为图片备注），后台会显示这个备注，也能按备注搜索。\n\n链接会保留在本对话里，随时往上翻即可复制；图片也会同步出现在图床后台。\n\n回复任意一条图片消息并发送 /link，可以只取链接不重复入库。',
       replyTo
     );
     return Response.json({ ok: true, action: 'help' });
@@ -135,7 +135,9 @@ export async function POST(request) {
 
   const url = `${origin}/api/cfile/${file.file_id}`;
   const ip = (request.headers.get('x-forwarded-for') || 'Telegram').split(',')[0].trim();
-  const referer = 'TelegramBot';
+  // 发图时附带的文字说明存进 referer，后台优先显示为卡片标题并支持搜索
+  const caption = String(msg.caption || '').trim().slice(0, 120);
+  const referer = caption || 'TelegramBot';
   const nowTime = await getNowTime();
 
   let added = false;
@@ -151,7 +153,8 @@ export async function POST(request) {
   }
 
   const tip = added ? '\n（已同步到图床后台）' : '';
-  await sendMessage(env, chatId, `${file.kind}已上传${tip}：\n${url}`, replyTo);
+  const noteTip = caption ? `\n备注：${caption}` : '';
+  await sendMessage(env, chatId, `${file.kind}已上传${tip}${noteTip}：\n${url}`, replyTo);
 
   return Response.json({ ok: true, action: 'upload', url, added });
 }

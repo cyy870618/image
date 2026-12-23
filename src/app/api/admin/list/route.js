@@ -19,9 +19,11 @@ export async function POST(request) {
     let { page, query } = await request.json()
 
     if (query) {
-      const ps = env.IMG.prepare(`SELECT * FROM imginfo WHERE url LIKE '%${query}%' LIMIT 60 OFFSET ${page} * 60`);
+      const q = `%${String(query).trim()}%`;
+      const where = `url LIKE ? OR referer LIKE ? OR time LIKE ? OR ip LIKE ?`;
+      const ps = env.IMG.prepare(`SELECT * FROM imginfo WHERE ${where} ORDER BY id DESC LIMIT 60 OFFSET ?`).bind(q, q, q, q, Number(page) * 60);
       const { results } = await ps.all()
-      const total = await env.IMG.prepare(`SELECT COUNT(*) as total FROM imginfo WHERE url LIKE '%${query}%'`).first()
+      const total = await env.IMG.prepare(`SELECT COUNT(*) as total FROM imginfo WHERE ${where}`).bind(q, q, q, q).first()
       return Response.json({
         "code": 200,
         "success": true,
@@ -31,7 +33,7 @@ export async function POST(request) {
         "total": total.total
       });
     } else {
-      const ps = env.IMG.prepare(`SELECT * FROM imginfo ORDER BY id DESC LIMIT 60 OFFSET ${page} * 60`);
+      const ps = env.IMG.prepare(`SELECT * FROM imginfo ORDER BY id DESC LIMIT 60 OFFSET ?`).bind(Number(page) * 60);
       const { results } = await ps.all()
       const total = await env.IMG.prepare(`SELECT COUNT(*) as total FROM imginfo`).first()
       return Response.json({

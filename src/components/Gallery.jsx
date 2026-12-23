@@ -33,7 +33,21 @@ const fmtTime = (value) => {
 
 const nameOf = (url) => {
   const clean = String(url || '').split('?')[0];
-  return clean.substring(clean.lastIndexOf('/') + 1) || clean;
+  const last = clean.substring(clean.lastIndexOf('/') + 1) || clean;
+  // Telegram file_id 前段是固定的 bot/频道标识，唯一差异在尾段
+  if (last.startsWith('AgAC') && last.length > 16) {
+    return `${last.slice(0, 4)}…${last.slice(-8)}`;
+  }
+  return last;
+};
+
+// TG 发图时带的文字备注存在 referer 字段，优先显示为卡片标题
+const noteOf = (item) => {
+  const r = String(item.referer || '').trim();
+  if (!r || r === 'TelegramBot' || r === 'Referer' || r.startsWith('http') || /^\d+\.\d+\.\d+\.\d+$/.test(r)) {
+    return '';
+  }
+  return r;
 };
 
 export default function Gallery({ data: initialData = [] }) {
@@ -161,6 +175,7 @@ export default function Gallery({ data: initialData = [] }) {
           const url = getImgUrl(item.url);
           const video = isVideo(url);
           const blocked = Number(item.rating) === 3;
+          const note = noteOf(item);
 
           return (
             <figure
@@ -252,8 +267,8 @@ export default function Gallery({ data: initialData = [] }) {
               </div>
 
               <figcaption className="flex flex-1 flex-col gap-1 px-2.5 py-2">
-                <p className="truncate text-xs font-medium text-gray-700" title={item.url}>
-                  {nameOf(item.url)}
+                <p className="truncate text-xs font-medium text-gray-700" title={note ? `${note}\n${item.url}` : item.url}>
+                  {note || nameOf(item.url)}
                 </p>
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[11px] text-gray-400" title={String(item.time || '')}>
