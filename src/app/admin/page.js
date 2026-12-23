@@ -44,7 +44,14 @@ export default function Admin() {
           category, // 功能分类筛选
         })
       })
-      const res_data = await res.json()
+      const raw = await res.text()
+      let res_data
+      try {
+        res_data = JSON.parse(raw)
+      } catch {
+        if (seq === requestSeq.current) toast.error('服务暂时不可用，请稍后刷新重试')
+        return
+      }
       // 丢弃过期请求的响应，避免切换分类/搜索时旧结果覆盖新结果
       if (seq !== requestSeq.current) return;
       if (!res_data?.success) {

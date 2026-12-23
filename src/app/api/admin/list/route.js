@@ -15,8 +15,10 @@ export async function POST(request) {
   // 获取客户端的IP地址
   const { env, cf, ctx } = getRequestContext();
   // console.log(dd);
+  let page = 0;
   try {
-    let { page, query, category } = await request.json()
+    let { page: reqPage, query, category } = await request.json()
+    page = Number.isFinite(Number(reqPage)) ? Number(reqPage) : 0;
 
     const conditions = [];
     const params = [];
@@ -31,7 +33,7 @@ export async function POST(request) {
     }
     const where = conditions.length ? `WHERE ${conditions.map((c) => `(${c})`).join(' AND ')}` : '';
 
-    const ps = env.IMG.prepare(`SELECT * FROM imginfo ${where} ORDER BY id DESC LIMIT 60 OFFSET ?`).bind(...params, Number(page) * 60);
+    const ps = env.IMG.prepare(`SELECT * FROM imginfo ${where} ORDER BY id DESC LIMIT 60 OFFSET ?`).bind(...params, page * 60);
     const { results } = await ps.all()
     const total = await env.IMG.prepare(`SELECT COUNT(*) as total FROM imginfo ${where}`).bind(...params).first()
     return Response.json({
@@ -48,8 +50,8 @@ export async function POST(request) {
     return Response.json({
       "code": 500,
       "success": false,
-      "message": error.message,
-      "data": page,
+      "message": error?.message || String(error),
+      "data": null,
     }, {
       status: 500,
       headers: corsHeaders,

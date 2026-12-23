@@ -16,8 +16,10 @@ export async function POST(request) {
   // 获取客户端的IP地址
   const { env, cf, ctx } = getRequestContext();
   // console.log(dd);
+  let page = 0;
   try {
-    let { page, query } = await request.json()
+    let { page: reqPage, query } = await request.json()
+    page = Number.isFinite(Number(reqPage)) ? Number(reqPage) : 0;
 
     if (query) {
       const ps = env.IMG.prepare(`SELECT tgimglog.*, imginfo.rating,imginfo.total FROM tgimglog JOIN imginfo ON tgimglog.url = imginfo.url WHERE tgimglog.url LIKE '%${query}%' ORDER BY tgimglog.id DESC LIMIT 10 OFFSET ${page} * 10`);
@@ -49,8 +51,8 @@ export async function POST(request) {
     return Response.json({
       "code": 500,
       "success": false,
-      "message": error.message,
-      "data": page,
+      "message": error?.message || String(error),
+      "data": null,
     }, {
       status: 500,
       headers: corsHeaders,
