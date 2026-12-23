@@ -1,5 +1,6 @@
 export const runtime = 'edge';
 import { getRequestContext } from '@cloudflare/next-on-pages';
+import { CATEGORIES, categoryOf } from '@/lib/categories';
 
 // Telegram Bot Webhook：在 TG 私聊/群里给机器人发图 → 自动入库并返回图床链接
 // 1) 发图时附带文字 = 直接备注名字（写入 D1 imginfo.referer，后台显示并可按名字搜索）
@@ -21,6 +22,7 @@ const HELP_TEXT =
   '直接给我发图片、视频或文件，我会自动上传到图床并回复可复制的链接。\n\n' +
   '· 发图时附带一句文字，就是这张图的名字/备注（如 qinglong），后台会显示，也能按名字搜。\n' +
   '· 直接给我发图片名字（如 qinglong），我会找出对应图片并回复链接。\n' +
+  '· 发 /分类 可查看功能分类（如 /开发工具、/影音媒体），或发送 /cat 影音媒体 按类浏览。\n' +
   '· 回复某张图片消息并发送 /name 名字，可以补设或修改备注；发送 /link 只取链接不重复入库。\n\n' +
   '链接会保留在本对话里，随时往上翻即可复制；图片也会同步出现在图床后台。';
 
@@ -47,8 +49,17 @@ function fileIdFromMessage(msg) {
   const file = extractFile(msg);
   if (file) return file.file_id;
   const text = String(msg?.text || msg?.caption || '');
-  const match = text.match(/\/api\/cfile\/([A-Za-z0-9_-]+)/);
+  const match = text.match(/\/(?:api\/)?cfile\/([A-Za-z0-9_-]+)/);
   return match ? match[1] : null;
+}
+
+// D1 旧记录存的是 /cfile/<id> 相对路径，网页端会自动补 /api；机器人必须给出完整可复制链接
+function fullUrl(origin, url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^\/(file|cfile|rfile)\//.test(raw)) return `${origin}/api${raw}`;
+  return raw.startsWith('/') ? `${origin}${raw}` : raw;
 }
 
 async function getNowTime() {
@@ -68,7 +79,7 @@ async function findRecordByFileId(db, fileId) {
   try {
     const row = await db
       .prepare('SELECT url, referer FROM imginfo WHERE url LIKE ? ORDER BY id DESC LIMIT 1')
-      .bind(`%/api/cfile/${fileId}`)
+      .bind(`%/cfile/${fileId}`)
       .first();
     return row || null;
   } catch (error) {
@@ -79,12 +90,13 @@ async function findRecordByFileId(db, fileId) {
 
 async function insertRecord(db, url, referer, ip, time) {
   await db.prepare(
-    `INSERT INTO imginfo (url, referer, ip, rating, total, time) VALUES (?, ?, ?, 0, 1, ?)`
-  ).bind(url, referer, ip, time).run();
+    `INSERT INTO imginfo (url, referer, ip, rating, total, time, category) VALUES (?, ?, ?, 0, 1, ?, ?)`
+  ).bind(url, referer, ip, time, categoryOf(referer)).run();
 }
 
 async function setName(db, url, name) {
-  await db.prepare('UPDATE imginfo SET referer = ? WHERE url = ?').bind(name, url).run();
+  await db.prepare('UPDATE imginfo SET referer = ?, category = ? WHERE url = ?')
+    .bind(name, categoryOf(name), url).run();
 }
 
 // 按备注名字搜索，精确匹配优先，其他按最新排序
@@ -93,7 +105,7 @@ async function searchByName(db, keyword, limit = 8) {
   const like = `%${escaped}%`;
   const { results } = await db
     .prepare(
-      `SELECT url, referer FROM imginfo
+      `SELECT url, referer, category FROM imginfo
        WHERE referer LIKE ? ESCAPE '\\' AND referer NOT IN ('TelegramBot', '')
        ORDER BY (CASE WHEN lower(referer) = lower(?) THEN 0 ELSE 1 END), id DESC
        LIMIT ?`
@@ -101,6 +113,38 @@ async function searchByName(db, keyword, limit = 8) {
     .bind(like, keyword, limit)
     .all();
   return results || [];
+}
+
+// 按功能分类浏览
+async function listByCategory(db, category, limit = 8) {
+  const { results } = await db
+    .prepare(`SELECT url, referer, category FROM imginfo WHERE category = ? ORDER BY id DESC LIMIT ?`)
+    .bind(category, limit)
+    .all();
+  return results || [];
+}
+
+// 把搜索结果按功能分类分组展示
+function formatResults(rows, origin) {
+  const groups = new Map();
+  for (const r of rows) {
+    const cat = r.category || '其他';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push([r.referer, fullUrl(origin, r.url)]);
+  }
+  return [...groups.entries()]
+    .map(([cat, items]) => `【${cat}】\n${items.map(([name, url], i) => `${i + 1}. ${name}\n${url}`).join('\n')}`)
+    .join('\n\n');
+}
+
+async function replySearch(env, chatId, replyTo, origin, keyword, rows) {
+  if (!rows.length) {
+    await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
+    return { ok: true, action: 'search_empty_result', keyword };
+  }
+  const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
+  await sendMessage(env, chatId, `找到「${keyword}」相关图片：\n\n${formatResults(rows, origin)}${more}`, replyTo);
+  return { ok: true, action: 'search', keyword, count: rows.length };
 }
 
 async function sendMessage(env, chatId, text, replyTo) {
@@ -159,7 +203,8 @@ export async function POST(request) {
       await sendMessage(env, chatId, '请回复一条包含图片/视频/文件的消息再发送 /link。', replyTo);
       return Response.json({ ok: true, action: 'link_missing' });
     }
-    const url = `${origin}/api/cfile/${fileId}`;
+    const existing = env.IMG ? await findRecordByFileId(env.IMG, fileId) : null;
+    const url = fullUrl(origin, existing?.url || `/cfile/${fileId}`);
     await sendMessage(env, chatId, `${extractFile(msg.reply_to_message)?.kind || '图片'}链接：\n${url}`, replyTo);
     return Response.json({ ok: true, action: 'link', url });
   }
@@ -176,16 +221,18 @@ export async function POST(request) {
       await sendMessage(env, chatId, '用法：回复图片消息并发送 /name qinglong', replyTo);
       return Response.json({ ok: true, action: 'name_empty' });
     }
-    const url = `${origin}/api/cfile/${fileId}`;
+    const insertUrl = `${origin}/api/cfile/${fileId}`;
+    let url = insertUrl;
     let ok = true;
     if (env.IMG) {
       try {
         const existing = await findRecordByFileId(env.IMG, fileId);
         if (existing) {
+          url = fullUrl(origin, existing.url);
           await setName(env.IMG, existing.url, name);
         } else {
           const ip = (request.headers.get('x-forwarded-for') || 'Telegram').split(',')[0].trim();
-          await insertRecord(env.IMG, url, name, ip, await getNowTime());
+          await insertRecord(env.IMG, insertUrl, name, ip, await getNowTime());
         }
       } catch (error) {
         ok = false;
@@ -201,6 +248,28 @@ export async function POST(request) {
     return Response.json({ ok: true, action: 'name', name, url });
   }
 
+  // 命令：/分类 查看所有功能分类；/cat 分类名 或 /分类名 按分类浏览
+  if (/^\/分类(@\S+)?$/.test(text)) {
+    await sendMessage(env, chatId, `功能分类：${CATEGORIES.join(' / ')}\n\n发送 /cat 影音媒体 或直接发 /影音媒体 浏览该类图片。`, replyTo);
+    return Response.json({ ok: true, action: 'categories' });
+  }
+  const catCmd = text.match(/^\/(?:cat\s+)?([^\s@/]+)(?:@\S+)?$/);
+  if (catCmd && CATEGORIES.includes(catCmd[1])) {
+    const category = catCmd[1];
+    if (!env.IMG) {
+      await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法浏览。', replyTo);
+      return Response.json({ ok: true, action: 'cat_no_db' });
+    }
+    const rows = await listByCategory(env.IMG, category);
+    if (!rows.length) {
+      await sendMessage(env, chatId, `「${category}」分类下暂时没有图片。`, replyTo);
+      return Response.json({ ok: true, action: 'cat_empty', category });
+    }
+    const more = rows.length === 8 ? '\n（仅显示前 8 条）' : '';
+    await sendMessage(env, chatId, `【${category}】共 ${rows.length} 条预览：\n\n${formatResults(rows, origin)}${more}`, replyTo);
+    return Response.json({ ok: true, action: 'category', category, count: rows.length });
+  }
+
   // 命令：/find 关键词 或 /search 关键词 → 按名字搜索
   const searchCmd = text.match(/^\/(find|search)(@\S+)?\s*([\s\S]*)$/i);
   if (searchCmd) {
@@ -213,15 +282,7 @@ export async function POST(request) {
       await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法搜索。', replyTo);
       return Response.json({ ok: true, action: 'search_no_db' });
     }
-    const rows = await searchByName(env.IMG, keyword);
-    if (!rows.length) {
-      await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
-      return Response.json({ ok: true, action: 'search_empty_result', keyword });
-    }
-    const lines = rows.map((r, i) => `${i + 1}. ${r.referer}\n${r.url}`);
-    const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
-    await sendMessage(env, chatId, `找到「${keyword}」相关图片：\n\n${lines.join('\n\n')}${more}`, replyTo);
-    return Response.json({ ok: true, action: 'search', keyword, count: rows.length });
+    return Response.json(await replySearch(env, chatId, replyTo, origin, keyword, await searchByName(env.IMG, keyword)));
   }
 
   const file = extractFile(msg);
@@ -235,15 +296,7 @@ export async function POST(request) {
       await sendMessage(env, chatId, 'D1 数据库未绑定，暂时无法搜索。', replyTo);
       return Response.json({ ok: true, action: 'search_no_db' });
     }
-    const rows = await searchByName(env.IMG, keyword);
-    if (!rows.length) {
-      await sendMessage(env, chatId, `没找到名字含「${keyword}」的图片。\n发图时附带文字即可备注名字，或回复图片 + /name ${keyword}`, replyTo);
-      return Response.json({ ok: true, action: 'search_empty_result', keyword });
-    }
-    const lines = rows.map((r, i) => `${i + 1}. ${r.referer}\n${r.url}`);
-    const more = rows.length === 8 ? '\n（仅显示前 8 条，可换更精确的关键词）' : '';
-    await sendMessage(env, chatId, `找到「${keyword}」相关图片：\n\n${lines.join('\n\n')}${more}`, replyTo);
-    return Response.json({ ok: true, action: 'search', keyword, count: rows.length });
+    return Response.json(await replySearch(env, chatId, replyTo, origin, keyword, await searchByName(env.IMG, keyword)));
   }
 
   const url = `${origin}/api/cfile/${file.file_id}`;
@@ -277,7 +330,8 @@ export async function POST(request) {
       ? '\n（已更新备注并同步后台）'
       : '';
   const noteTip = caption ? `\n备注：${caption}` : '';
-  await sendMessage(env, chatId, `${file.kind}已上传${tip}${noteTip}：\n${url}`, replyTo);
+  const replyUrl = fullUrl(origin, url);
+  await sendMessage(env, chatId, `${file.kind}已上传${tip}${noteTip}：\n${replyUrl}`, replyTo);
 
-  return Response.json({ ok: true, action: 'upload', url, actionType: action });
+  return Response.json({ ok: true, action: 'upload', url: replyUrl, actionType: action });
 }

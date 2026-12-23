@@ -161,7 +161,7 @@ export default function Gallery({ data: initialData = [] }) {
       const d = await res.json();
       if (d.success) {
         toast.success('名称已保存');
-        setData((prev) => prev.map((x) => (x.url === editing.url ? { ...x, referer: d.note } : x)));
+        setData((prev) => prev.map((x) => (x.url === editing.url ? { ...x, referer: d.note, category: d.category } : x)));
         setEditing(null);
       } else {
         toast.error(d.message || '保存失败');
@@ -313,9 +313,16 @@ export default function Gallery({ data: initialData = [] }) {
               </div>
 
               <figcaption className="flex flex-1 flex-col gap-1 px-2.5 py-2">
-                <p className="truncate text-xs font-medium text-gray-700" title={note ? `${note}\n${item.url}` : item.url}>
-                  {note || nameOf(item.url)}
-                </p>
+                <div className="flex items-center gap-1">
+                  <p className="truncate text-xs font-medium text-gray-700" title={note ? `${note}\n${item.url}` : item.url}>
+                    {note || nameOf(item.url)}
+                  </p>
+                  {item.category && item.category !== '其他' && (
+                    <span className="shrink-0 rounded bg-blue-50 px-1 py-0.5 text-[10px] leading-none text-blue-600">
+                      {item.category}
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[11px] text-gray-400" title={String(item.time || '')}>
                     {fmtTime(item.time)}

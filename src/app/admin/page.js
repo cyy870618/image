@@ -17,10 +17,17 @@ export default function Admin() {
   const [inputPage, setInputPage] = useState(1);
   const [view, setView] = useState('list'); // 'list' 或 'log'，默认为 'list'
   const [searchQuery, setSearchQuery] = useState('');
+  const [categories, setCategories] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState('全部');
 
+  useEffect(() => {
+    fetch('/api/admin/categories')
+      .then((r) => r.json())
+      .then((d) => { if (d?.success) setCategories(d.categories); })
+      .catch(() => {});
+  }, []);
 
-
-  const getListdata = useCallback(async (page) => {
+  const getListdata = useCallback(async (page, category = selectedCategory, query = searchQuery) => {
     try {
       const res = await fetch(`/api/admin/${view}`, {
         method: "POST",
@@ -30,7 +37,8 @@ export default function Admin() {
         },
         body: JSON.stringify({
           page: (page - 1),
-          query: searchQuery, // 传递搜索查询
+          query, // 传递搜索查询
+          category, // 功能分类筛选
         })
       })
       const res_data = await res.json()
@@ -53,7 +61,7 @@ export default function Admin() {
 
   useEffect(() => {
     getListdata(currentPage)
-  }, [currentPage, view]);
+  }, [currentPage, view, selectedCategory]);
 
   // 分页控制按钮
   const handleNextPage = () => {
@@ -130,6 +138,29 @@ export default function Admin() {
         </header>
 
         <main className="my-[60px] w-full max-w-[1440px] px-2 sm:px-4">
+
+          {view === 'list' && categories.length > 0 && (
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {[{ name: '全部', count: categories.reduce((a, b) => a + b.count, 0) }, ...categories].map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(c.name);
+                    setCurrentPage(1);
+                    setInputPage(1);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs transition ${
+                    selectedCategory === c.name
+                      ? 'bg-blue-500 text-white shadow-sm'
+                      : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-400 hover:text-blue-600'
+                  }`}
+                >
+                  {c.name} <span className="opacity-70">{c.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {view === 'list' ? <Gallery data={listData} /> : <Table data={listData} />}
 
