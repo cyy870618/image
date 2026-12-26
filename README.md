@@ -3,21 +3,11 @@
 > 旧版在[static](https://github.com/x-dr/telegraph-Image/tree/static)分支
 
 
-### Demo
+### 体验地址
 
-[https://img.131213.xyz](https://img.131213.xyz)
+[https://telegraph-image-b91.pages.dev/](https://telegraph-image-b91.pages.dev/)
 
-### 测试
-[https://telegraph-image-e49.pages.dev/](https://telegraph-image-e49.pages.dev/)
-
-```
-测试管理员账号：admin
-测试管理员密码：admin
-
-测试普通用户：user
-测试普通用户：user
-
-```
+> 后台登录账号见 Cloudflare Pages 环境变量 `BASIC_USER` / `BASIC_PASS`
 
 
 
